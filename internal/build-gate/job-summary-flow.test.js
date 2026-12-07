@@ -26,7 +26,10 @@ function stepScript(file, id) {
     return result.join('\n');
 }
 
-const initialize = stepScript(path.join(root, 'action.yml'), 'error_log_init');
+const initialize = [
+    stepScript(path.join(root, 'action.yml'), 'error_log_init'),
+    stepScript(path.join(root, 'action.yml'), 'summary_init')
+].join('\n');
 const summarize = stepScript(path.join(__dirname, 'action.yml'), 'final_summary');
 
 function run(script, env) {

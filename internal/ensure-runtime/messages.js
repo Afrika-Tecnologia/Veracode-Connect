@@ -25,7 +25,8 @@ const errors = {
 };
 
 const warnings = {
-    CURL_MISSING_WGET: 'curl indisponível; wget presente — continuando com wget.'
+    CURL_MISSING_WGET: 'curl indisponível; wget presente — continuando com wget.',
+    UNZIP_MISSING: 'unzip indisponível e não foi possível instalar: o Pipeline Scan não entra no cache de ferramentas (o scan continua).'
 };
 
 const success = {

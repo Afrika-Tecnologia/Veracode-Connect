@@ -6,7 +6,7 @@ O formato é baseado no [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.
 
 ## [Unreleased]
 
-## [1.9.4] - 2026-12-07
+## [1.9.4] - 2026-12-08
 
 ### Fixed
 

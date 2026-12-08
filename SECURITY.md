@@ -6,7 +6,9 @@ Esta Action segue versionamento semântico. Em geral, apenas a última versão `
 
 Versões suportadas:
 
-- `v1.9.3`, com os aliases `v1.9` e `v1` apontando para o mesmo commit de release, filho do merge na `main`.
+- `v1.9.4`, com os aliases `v1.9` e `v1` apontando para o mesmo commit de release, filho do merge na `main`.
+
+A versão `v1.9.4` deixa o `ensure-runtime` instalar o Node.js e o `jq` no `$RUNNER_TEMP`, sem `sudo`; o package manager só é chamado com `sudo` quando o runner não roda como root. O fluxo `portal_afrika` deixa de executar `python3`. Credenciais, permissões, dados gravados e destinos de rede não mudam: o Node.js continua vindo de `nodejs.org` e o `jq` do release oficial no GitHub.
 
 A partir da versão `v1.9.3`, fixar uma versão (`@v1.9.3`) ou o SHA da tag congela todo o código executado: o commit de release troca as chamadas `Afrika-Tecnologia/Veracode-Connect/internal/<modulo>@v1` por `@v1.9.3`, e a única diferença dele para a `main` são essas refs. Até a `v1.9.2`, as sub-actions resolviam pela tag móvel `v1` e mudavam a cada release, mesmo para quem fixava uma versão ou um SHA. A versão não muda credenciais, permissões, dados gravados nem acessos de rede.
 

@@ -6,6 +6,16 @@ O formato é baseado no [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.
 
 ## [Unreleased]
 
+## [1.9.4] - 2026-12-08
+
+### Fixed
+
+- O `ensure-runtime` passa a rodar antes de qualquer step que use Node.js. Na 1.9.3, o primeiro step (`error_log_init`) chamava `node` para preparar o resumo do job antes de o `ensure-runtime` instalar o Node. Em runners sem Node no PATH, como alguns self-hosted, o step falhava com `node: command not found`, o `START_MARKER` não era criado e o diagnóstico de falhas técnicas saía sem ID (`veracode-connect-error-` / `unknown-run`). Sem o marker, o Pipeline Scan aparecia como falha técnica (warning) mesmo tendo rodado. Agora o `error_log_init` só cria o marker e o ID, em bash puro, e a preparação do resumo virou um step próprio (`summary_init`), logo depois do `ensure-runtime`.
+- O `ensure-runtime` deixa de exigir `sudo`. O Node.js e o `jq` baixados vão para o `$RUNNER_TEMP`, e o package manager só usa `sudo` quando o runner não roda como root. Antes, runners em container rodando como root sem `sudo` não conseguiam instalar nada.
+- Sem `curl`, o download do Node.js e do `jq` passa a usar `wget`. Antes, o aviso dizia que a action continuaria com `wget`, mas o download do Node exigia `curl`. O tarball `.tar.xz` só é escolhido quando o runner tem `xz` (senão, `.tar.gz`), e a busca da versão do Node deixa de usar `grep -P`, que não existe no BusyBox.
+- O fluxo `portal_afrika` deixa de depender de `python3` para codificar o nome do repositório na URL e passa a usar o Node.js garantido pelo `ensure-runtime`.
+- O `ensure-runtime` tenta instalar o `unzip`, usado para validar o Pipeline Scan no cache de ferramentas. Se não conseguir, só emite um aviso: o Pipeline Scan continua rodando, apenas fora do cache.
+
 ## [1.9.3] - 2026-11-26
 
 ### Changed

@@ -97,7 +97,7 @@ runs:
         echo "::group::Portal Afrika Baseline (consulta)"
         RESPONSE_FILE="baseline-response.json"
         
-        REPO_ENCODED=$(python3 -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1], safe=''))" "${REPOSITORY_FULL_NAME}")
+        REPO_ENCODED=$(node -e 'process.stdout.write(encodeURIComponent(process.argv[1]))' "${REPOSITORY_FULL_NAME}")
 
         HTTP_STATUS=$(curl -sS -w "%{http_code}" -o "${RESPONSE_FILE}" \
           --connect-timeout 30 \
@@ -173,7 +173,7 @@ runs:
           exit 0
         fi
 
-        REPO_ENCODED=$(python3 -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1], safe=''))" "${REPOSITORY_FULL_NAME}")
+        REPO_ENCODED=$(node -e 'process.stdout.write(encodeURIComponent(process.argv[1]))' "${REPOSITORY_FULL_NAME}")
 
         HTTP_STATUS=$(curl -sS -w "%{http_code}" -o /tmp/portal-afrika-upload-response.txt \
           --connect-timeout 30 \

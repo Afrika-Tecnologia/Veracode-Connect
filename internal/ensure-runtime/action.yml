@@ -19,13 +19,33 @@ runs:
         if command -v curl >/dev/null 2>&1; then
           exit 0
         fi
+
+        # Runner como root (containers) costuma não ter sudo.
+        as_root() {
+          if [ "$(id -u)" = "0" ]; then
+            "$@"
+          elif command -v sudo >/dev/null 2>&1; then
+            sudo "$@"
+          else
+            return 1
+          fi
+        }
+
+        install_curl() {
+          if command -v apt-get >/dev/null 2>&1; then
+            as_root apt-get update -y -qq && as_root apt-get install -y -qq curl >/dev/null 2>&1
+          elif command -v yum >/dev/null 2>&1; then
+            as_root yum install -y curl >/dev/null 2>&1
+          elif command -v apk >/dev/null 2>&1; then
+            as_root apk add --no-cache curl >/dev/null 2>&1
+          else
+            return 1
+          fi
+        }
+
         echo "curl=ausente — instalando"
-        if command -v apt-get >/dev/null 2>&1; then
-          sudo apt-get update -y -qq && sudo apt-get install -y -qq curl >/dev/null 2>&1
-        elif command -v yum >/dev/null 2>&1; then
-          sudo yum install -y curl >/dev/null 2>&1
-        elif command -v apk >/dev/null 2>&1; then
-          sudo apk add --no-cache curl >/dev/null 2>&1
+        if install_curl && command -v curl >/dev/null 2>&1; then
+          echo "curl=instalado version=$(curl --version 2>&1 | head -1)"
         elif command -v wget >/dev/null 2>&1; then
           echo "::warning::curl indisponível; wget presente — continuando com wget."
         else
@@ -41,6 +61,25 @@ runs:
       run: |
         set -euo pipefail
         echo "::group::Garantir Node.js ${NODE_MAJOR}.x"
+
+        # fetch URL [destino]: curl ou, na falta dele, wget.
+        fetch() {
+          if command -v curl >/dev/null 2>&1; then
+            if [ $# -ge 2 ]; then
+              curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 -o "$2" "$1"
+            else
+              curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 "$1"
+            fi
+          elif command -v wget >/dev/null 2>&1; then
+            if [ $# -ge 2 ]; then
+              wget -q -O "$2" "$1"
+            else
+              wget -q -O - "$1"
+            fi
+          else
+            return 1
+          fi
+        }
 
         needs_install=false
         if command -v node >/dev/null 2>&1; then
@@ -67,15 +106,19 @@ runs:
             *)       NODE_ARCH="${ARCH}" ;;
           esac
 
-          NODE_DIST="node-v${NODE_MAJOR}.0.0-linux-${NODE_ARCH}"
           NODE_URL="https://nodejs.org/dist/latest-v${NODE_MAJOR}.x/"
+          INDEX="$(fetch "${NODE_URL}" 2>/dev/null || true)"
 
-          INDEX="$(curl -fsSL "${NODE_URL}" 2>/dev/null || wget -qO- "${NODE_URL}" 2>/dev/null || true)"
-          TARBALL="$(echo "${INDEX}" | grep -oP "node-v${NODE_MAJOR}\.\d+\.\d+-linux-${NODE_ARCH}\.tar\.xz" | head -1 || true)"
-
-          if [ -z "${TARBALL}" ]; then
-            TARBALL="$(echo "${INDEX}" | grep -oP "node-v${NODE_MAJOR}\.\d+\.\d+-linux-${NODE_ARCH}\.tar\.gz" | head -1 || true)"
+          # .tar.xz só quando o runner tem xz; senão .tar.gz.
+          EXTS="tar.gz"
+          if command -v xz >/dev/null 2>&1; then
+            EXTS="tar.xz tar.gz"
           fi
+          TARBALL=""
+          for ext in ${EXTS}; do
+            TARBALL="$(printf '%s\n' "${INDEX}" | grep -oE "node-v${NODE_MAJOR}\.[0-9]+\.[0-9]+-linux-${NODE_ARCH}\.${ext//./\\.}" | head -1 || true)"
+            [ -n "${TARBALL}" ] && break
+          done
 
           if [ -z "${TARBALL}" ]; then
             if command -v node >/dev/null 2>&1; then
@@ -87,20 +130,28 @@ runs:
             exit 1
           fi
 
+          # Instala no RUNNER_TEMP: sempre gravável, sem sudo.
           DOWNLOAD_URL="${NODE_URL}${TARBALL}"
-          INSTALL_DIR="/usr/local/lib/nodejs"
-          sudo mkdir -p "${INSTALL_DIR}"
+          INSTALL_DIR="${RUNNER_TEMP:-/tmp}/veracode-connect-node"
+          ARCHIVE="${RUNNER_TEMP:-/tmp}/${TARBALL}"
+          rm -rf "${INSTALL_DIR}"
+          mkdir -p "${INSTALL_DIR}"
 
           if command -v node >/dev/null 2>&1; then
             echo "$(node "$GITHUB_ACTION_PATH/messages.js" success NODE_DOWNLOADING "url=${DOWNLOAD_URL}")"
           else
             echo "node=baixando url=${DOWNLOAD_URL}"
           fi
-          if echo "${TARBALL}" | grep -q '\.tar\.xz$'; then
-            curl -fsSL "${DOWNLOAD_URL}" | sudo tar -xJ -C "${INSTALL_DIR}" --strip-components=1
-          else
-            curl -fsSL "${DOWNLOAD_URL}" | sudo tar -xz -C "${INSTALL_DIR}" --strip-components=1
+          if ! fetch "${DOWNLOAD_URL}" "${ARCHIVE}"; then
+            echo "::error::Download do Node.js falhou: ${DOWNLOAD_URL}"
+            echo "::endgroup::"
+            exit 1
           fi
+          case "${TARBALL}" in
+            *.tar.xz) tar -xJf "${ARCHIVE}" -C "${INSTALL_DIR}" --strip-components=1 ;;
+            *)        tar -xzf "${ARCHIVE}" -C "${INSTALL_DIR}" --strip-components=1 ;;
+          esac
+          rm -f "${ARCHIVE}"
 
           if [ ! -x "${INSTALL_DIR}/bin/node" ]; then
             echo "::error::Instalação do Node.js falhou: binário não encontrado em ${INSTALL_DIR}/bin/node."
@@ -122,13 +173,33 @@ runs:
         set -euo pipefail
         echo "::group::Garantir jq, git"
 
+        as_root() {
+          if [ "$(id -u)" = "0" ]; then
+            "$@"
+          elif command -v sudo >/dev/null 2>&1; then
+            sudo "$@"
+          else
+            return 1
+          fi
+        }
+
         pkg_install() {
           if command -v apt-get >/dev/null 2>&1; then
-            sudo apt-get update -y -qq && sudo apt-get install -y -qq "$@" >/dev/null 2>&1
+            as_root apt-get update -y -qq && as_root apt-get install -y -qq "$@" >/dev/null 2>&1
           elif command -v yum >/dev/null 2>&1; then
-            sudo yum install -y "$@" >/dev/null 2>&1
+            as_root yum install -y "$@" >/dev/null 2>&1
           elif command -v apk >/dev/null 2>&1; then
-            sudo apk add --no-cache "$@" >/dev/null 2>&1
+            as_root apk add --no-cache "$@" >/dev/null 2>&1
+          else
+            return 1
+          fi
+        }
+
+        fetch() {
+          if command -v curl >/dev/null 2>&1; then
+            curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 -o "$2" "$1"
+          elif command -v wget >/dev/null 2>&1; then
+            wget -q -O "$2" "$1"
           else
             return 1
           fi
@@ -142,8 +213,12 @@ runs:
             *)       return 1 ;;
           esac
           JQ_URL="https://github.com/jqlang/jq/releases/latest/download/${JQ_ARCH}"
+          BIN_DIR="${RUNNER_TEMP:-/tmp}/veracode-connect-bin"
+          mkdir -p "${BIN_DIR}"
           echo "$(node "$GITHUB_ACTION_PATH/messages.js" success JQ_DOWNLOADING "url=${JQ_URL}")"
-          sudo curl -fsSL -o /usr/local/bin/jq "${JQ_URL}" && sudo chmod +x /usr/local/bin/jq
+          fetch "${JQ_URL}" "${BIN_DIR}/jq" && chmod +x "${BIN_DIR}/jq" || return 1
+          echo "${BIN_DIR}" >> "${GITHUB_PATH}"
+          export PATH="${BIN_DIR}:${PATH}"
         }
 
         for cmd in jq git; do
@@ -168,6 +243,16 @@ runs:
             fi
           fi
         done
+
+        # unzip é opcional: sem ele o Pipeline Scan só não entra no cache de ferramentas.
+        if ! command -v unzip >/dev/null 2>&1; then
+          echo "$(node "$GITHUB_ACTION_PATH/messages.js" success TOOL_INSTALLING "cmd=unzip")"
+          if pkg_install unzip && command -v unzip >/dev/null 2>&1; then
+            echo "$(node "$GITHUB_ACTION_PATH/messages.js" success TOOL_INSTALLED "cmd=unzip" "version=$(unzip -v 2>&1 | head -1)")"
+          else
+            echo "::warning::$(node "$GITHUB_ACTION_PATH/messages.js" warning UNZIP_MISSING)"
+          fi
+        fi
 
         echo "::endgroup::"
 
